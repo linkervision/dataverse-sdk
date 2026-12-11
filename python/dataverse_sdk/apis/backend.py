@@ -849,3 +849,47 @@ class AsyncBackendAPI:
             headers=self.headers,
         )
         return resp
+
+    async def get_collection(self, collection_id: int) -> dict:
+        return await self.async_send_request(
+            url=f"{self.host}/api/collections/{collection_id}/",
+            method="get",
+            headers=self.headers,
+        )
+
+    async def list_collection_dataslices(
+        self, collection_id: int, batch_size: int = 100
+    ) -> list[dict]:
+        dataslices = []
+        while True:
+            query = urlencode(
+                {"order_by": "id", "limit": batch_size, "offset": len(dataslices)}
+            )
+            resp: dict = await self.async_send_request(
+                url=f"{self.host}/api/collections/{collection_id}/dataslices/?{query}",
+                method="get",
+                headers=self.headers,
+            )
+            dataslices.extend(resp["results"])
+            if not resp["next"]:
+                return dataslices
+
+    async def get_collection_snapshot_file(
+        self, collection_id: int, file: Optional[str] = None, timeout: int = 300
+    ) -> bytes:
+        resp: Response = await self.client.get(
+            url=f"{self.host}/api/collections/{collection_id}/snapshot/",
+            params={"file": file} if file else None,
+            headers=self.headers,
+            timeout=timeout,
+        )
+        if not resp.is_success:
+            try:
+                error = resp.json()
+            except ValueError:
+                error = None
+            raise DataverseExceptionBase(
+                status_code=resp.status_code,
+                **(error if isinstance(error, dict) else {}),
+            )
+        return resp.content
