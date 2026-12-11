@@ -942,6 +942,10 @@ Only a **Ready** VQA collection can be exported; any other collection gets an er
 `Only VQA collections can be exported.` Images without a Ground Truth answer are exported with empty
 `conversations`, as the Data Slice LLaVA export does.
 
+The export is written to `{folder path}/collection_{collection_id}` only once it is complete, so a failed export
+leaves nothing behind. If that folder already exists, for example from an earlier export, the new export replaces
+the whole folder; if the new export fails, the existing folder is kept as it was.
+
 ```
 {folder path}/collection_{collection_id}/
 ├── images/                            one file per image

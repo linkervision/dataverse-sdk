@@ -1,8 +1,10 @@
 import asyncio
+import contextlib
 import errno
 import json
 import logging
 import os
+import tempfile
 from typing import Optional
 
 import aiofiles
@@ -32,6 +34,7 @@ class CollectionExporter:
         self.target_folder: str = target_folder
 
     async def export(self, collection_id: int) -> None:
+        """Export into a staging folder, then replace target_folder with it once complete"""
         manifest: dict = await self.get_snapshot_json(collection_id)
         if manifest.get("format") != ExportFormat.LLAVA:
             raise ValueError(
@@ -45,8 +48,56 @@ class CollectionExporter:
         items: list[dict] = []
         for annotation_file in manifest["annotation_files"]:
             items.extend(await self.get_snapshot_json(collection_id, annotation_file))
+        if not items:
+            raise RuntimeError(
+                f"The snapshot of collection {collection_id} has no images, so there is nothing to export"
+            )
         sources = await self.get_sources(collection_id, manifest)
 
+        target_folder = os.path.abspath(self.target_folder)
+        folder_name = os.path.basename(target_folder)
+        with tempfile.TemporaryDirectory(
+            dir=os.path.dirname(target_folder),
+            prefix=f".{folder_name}-",
+            ignore_cleanup_errors=True,
+        ) as staging_root:
+            staging_folder = os.path.join(staging_root, folder_name)
+            image_count = await self.export_to(
+                staging_folder, items, image_sources, sources
+            )
+            replaced = self.move_into_place(staging_folder, target_folder, staging_root)
+        print(
+            f"Exported {image_count} images to {target_folder}"
+            + (", replacing the previous export" if replaced else "")
+        )
+
+    @staticmethod
+    def move_into_place(
+        staging_folder: str, target_folder: str, staging_root: str
+    ) -> bool:
+        """Return whether an existing target_folder was replaced; it's deleted with staging_root"""
+        previous = os.path.join(
+            staging_root, f"{os.path.basename(target_folder)}.previous"
+        )
+        replaced = os.path.lexists(target_folder)
+        if replaced:
+            os.rename(target_folder, previous)
+        try:
+            os.rename(staging_folder, target_folder)
+        except OSError:
+            if replaced:
+                os.rename(previous, target_folder)
+            raise
+        return replaced
+
+    async def export_to(
+        self,
+        folder: str,
+        items: list[dict],
+        image_sources: dict[str, str],
+        sources: dict,
+    ) -> int:
+        """Return the number of exported images"""
         image_downloader = ExportLLaVA()
         llava_items: list[dict] = []
         failed_datarow_ids: list[int] = []
@@ -68,7 +119,10 @@ class CollectionExporter:
                         ],
                     )
                     saved = await asyncio.gather(
-                        *(self.write_image(data, path) for data, path in results)
+                        *(
+                            self.write_image(folder, path, data)
+                            for data, path in results
+                        )
                     )
                     written_files = {
                         os.path.basename(path)
@@ -84,7 +138,7 @@ class CollectionExporter:
                         else:
                             failed_datarow_ids.append(item["meta"]["datarow_id"])
 
-        if items and not llava_items:
+        if not llava_items:
             raise RuntimeError(
                 f"None of the {len(items)} images could be downloaded or saved, "
                 "so nothing was exported"
@@ -99,28 +153,33 @@ class CollectionExporter:
             "failed_datarow_ids": failed_datarow_ids,
         }
         await self.write_file(
-            convert_to_bytes(json.dumps(llava_items, ensure_ascii=False)),
+            folder,
             os.path.join(ANNOT_PATH, LLAVA_ANNOTATION_FILE),
+            convert_to_bytes(json.dumps(llava_items, ensure_ascii=False)),
         )
         await self.write_file(
-            convert_to_bytes(json.dumps(sources, ensure_ascii=False, indent=2)),
+            folder,
             SOURCES_FILE,
+            convert_to_bytes(json.dumps(sources, ensure_ascii=False, indent=2)),
         )
-        print(f"Exported {len(llava_items)} images to {self.target_folder}")
+        return len(llava_items)
 
-    async def write_image(self, data: bytes, path: str) -> bool:
+    async def write_image(self, folder: str, path: str, data: bytes) -> bool:
         """Write an image, returning False instead of raising if this one file can't be written"""
         try:
-            await self.write_file(data, path)
+            await self.write_file(folder, path, data)
         except OSError as e:
             if e.errno in DISK_FULL_ERRNOS:
                 raise
+            # don't leave a partly written image behind
+            with contextlib.suppress(OSError):
+                os.remove(os.path.join(folder, path))
             logger.warning(f"Skip image {path}: failed to save it: {e}")
             return False
         return True
 
-    async def write_file(self, data: bytes, path: str) -> None:
-        file_path = os.path.join(self.target_folder, path)
+    async def write_file(self, folder: str, path: str, data: bytes) -> None:
+        file_path = os.path.join(folder, path)
         os.makedirs(os.path.dirname(file_path), exist_ok=True)
         async with aiofiles.open(file_path, "wb") as f:
             await f.write(data)
