@@ -4,6 +4,7 @@ import errno
 import json
 import logging
 import os
+import shutil
 import tempfile
 from typing import Optional
 
@@ -56,29 +57,28 @@ class CollectionExporter:
 
         target_folder = os.path.abspath(self.target_folder)
         folder_name = os.path.basename(target_folder)
-        with tempfile.TemporaryDirectory(
-            dir=os.path.dirname(target_folder),
-            prefix=f".{folder_name}-",
-            ignore_cleanup_errors=True,
-        ) as staging_root:
+        staging_root = tempfile.mkdtemp(
+            dir=os.path.dirname(target_folder), prefix=f".{folder_name}-"
+        )
+        previous = os.path.join(staging_root, f"{folder_name}.previous")
+        try:
             staging_folder = os.path.join(staging_root, folder_name)
             image_count = await self.export_to(
                 staging_folder, items, image_sources, sources
             )
-            replaced = self.move_into_place(staging_folder, target_folder, staging_root)
+            replaced = self.move_into_place(staging_folder, target_folder, previous)
+        finally:
+            # keep staging_root if it holds the only copy of the previous export
+            if not (os.path.lexists(previous) and not os.path.lexists(target_folder)):
+                shutil.rmtree(staging_root, ignore_errors=True)
         print(
             f"Exported {image_count} images to {target_folder}"
             + (", replacing the previous export" if replaced else "")
         )
 
     @staticmethod
-    def move_into_place(
-        staging_folder: str, target_folder: str, staging_root: str
-    ) -> bool:
-        """Return whether an existing target_folder was replaced; it's deleted with staging_root"""
-        previous = os.path.join(
-            staging_root, f"{os.path.basename(target_folder)}.previous"
-        )
+    def move_into_place(staging_folder: str, target_folder: str, previous: str) -> bool:
+        """Return whether an existing target_folder was replaced; it's moved to previous first"""
         replaced = os.path.lexists(target_folder)
         if replaced:
             os.rename(target_folder, previous)
@@ -86,7 +86,12 @@ class CollectionExporter:
             os.rename(staging_folder, target_folder)
         except OSError:
             if replaced:
-                os.rename(previous, target_folder)
+                try:
+                    os.rename(previous, target_folder)
+                except OSError as restore_error:
+                    raise RuntimeError(
+                        f"Couldn't replace {target_folder}, the previous export is kept at {previous}"
+                    ) from restore_error
             raise
         return replaced
 
