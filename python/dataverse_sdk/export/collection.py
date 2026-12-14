@@ -61,15 +61,17 @@ class CollectionExporter:
             dir=os.path.dirname(target_folder), prefix=f".{folder_name}-"
         )
         previous = os.path.join(staging_root, f"{folder_name}.previous")
+        published = False
         try:
             staging_folder = os.path.join(staging_root, folder_name)
             image_count = await self.export_to(
                 staging_folder, items, image_sources, sources
             )
             replaced = self.move_into_place(staging_folder, target_folder, previous)
+            published = True
         finally:
-            # keep staging_root if it holds the only copy of the previous export
-            if not (os.path.lexists(previous) and not os.path.lexists(target_folder)):
+            # keep staging_root if the new export isn't published and staging_root still holds the previous export
+            if published or not os.path.lexists(previous):
                 shutil.rmtree(staging_root, ignore_errors=True)
         print(
             f"Exported {image_count} images to {target_folder}"
