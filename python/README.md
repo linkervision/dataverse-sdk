@@ -932,6 +932,27 @@ python tools/export_dataslice.py -host {YOUR_HOST}  -e {your-account-email} -p {
 python tools/export_dataslice_large.py -host {YOUR_HOST} -e {your-account-email} -p {PASSWORD} -s {service-id} -dataslice {dataslice_id} --anno {export-model-name / groundtruth} --target_folder {folder path} --export-format {coco, visionai, yolo, vlm ...etc}
 ```
 
+### Export Collection
+```
+python tools/export_collection.py -host {YOUR_HOST} -e {your-account-email} -p {PASSWORD} -s {service-id} -collection {collection_id} --target_folder {folder path}
+```
+
+Exports the Ground Truth of a VQA collection in LLaVA format, as the snapshot saved when the collection was created.
+Only a **Ready** VQA collection can be exported; any other collection gets an error such as
+`Only VQA collections can be exported.` Images without a Ground Truth answer are exported with empty
+`conversations`, as the Data Slice LLaVA export does.
+
+The export is written to `{folder path}/collection_{collection_id}` only once it is complete, so a failed export
+leaves nothing behind. If that folder already exists, for example from an earlier export, the new export replaces
+the whole folder; if the new export fails, the existing folder is kept as it was.
+
+```
+{folder path}/collection_{collection_id}/
+├── images/                            one file per image
+├── annotations/llava_annotation.json  LLaVA items; each item's meta has updated_at and visualization_url
+└── sources.json                       the collection, its snapshot info, its source data slices and what this export downloaded
+```
+
 ### Upload videos to create session tasks
 ```
 python tools/upload_videos_create_session.py -host {YOUR_HOST} -e {your-account-email} -p {PASSWORD} -s {service-id} -f {/YOUR/VIDEOS/LOCAL/FOLDER} -n {session-name}
