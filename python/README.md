@@ -856,8 +856,20 @@ question_answer = [ QuestionClass(class_name="question1", rank=1, question="Is a
 ```
 
 ```Python
-# 2) Create your VQA project as below
-project = client.create_vqa_project(name="vqa-project", sensor_name="camera1", ontology_name="vqa-ontology", question_answer=question_answer)
+# 2) Create your project tag attributes (Optional)
+project_tag = ProjectTag(
+    attributes=[
+        {"name": "year", "type": "number"},
+        {
+            "name": "unknown_object",
+            "type": "option",
+            "options": [{"value": "fire"}, {"value": "leaves"}, {"value": "water"}],
+        },
+    ]
+)
+
+# 3) Create your VQA project as below
+project = client.create_vqa_project(name="vqa-project", sensor_name="camera1", ontology_name="vqa-ontology", question_answer=question_answer, project_tag=project_tag)
 ```
 
 * Input arguments for creating project:
@@ -869,6 +881,7 @@ project = client.create_vqa_project(name="vqa-project", sensor_name="camera1", o
 | ontology_name | str |  *--  |  the ontology name |
 | question_answer|  list[QuestionClass] |  *--  |  your question/answer_type. `QuestionClass.answer_type` valid values: `boolean`, `option`, `number`, `text`  |
 | description  | str | None | your project description  |
+| project_tag | ProjectTag | None |  your project tags. Requires a Dataverse version that supports tags on VQA projects; older sites ignore this argument  |
 
 `＊--`: required argument without default
 

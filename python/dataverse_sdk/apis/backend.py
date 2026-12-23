@@ -182,18 +182,22 @@ class BackendAPI:
         ontology_name: str,
         question_answer: list,
         description: Optional[str] = None,
+        project_tag_data: Optional[dict] = None,
     ):
+        data = {
+            "name": name,
+            "sensor_name": sensor_name,
+            "ontology_name": ontology_name,
+            "question_answer": question_answer,
+            "description": description,
+        }
+        if project_tag_data is not None:
+            data["project_tag_data"] = project_tag_data
         resp = self.send_request(
             url=f"{self.host}/api/projects/vqa/",
             method="post",
             headers=self.headers,
-            data={
-                "name": name,
-                "sensor_name": sensor_name,
-                "ontology_name": ontology_name,
-                "question_answer": question_answer,
-                "description": description,
-            },
+            data=data,
         )
         return resp.json()
 
