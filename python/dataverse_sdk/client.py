@@ -292,8 +292,8 @@ class DataverseClient:
         sensor_name: str,
         ontology_name: str,
         question_answer: list[QuestionClass],
-        project_tag: Optional[ProjectTag] = None,
         description: Optional[str] = None,
+        project_tag: Optional[ProjectTag] = None,
     ) -> dict:
         """Create VQA project
 
@@ -306,9 +306,9 @@ class DataverseClient:
         ontology_name : str
         question_answer : list[QuestionClass]
             list of QuestionClass for specifying question and answer_type
+        description : Optional[str], optional
         project_tag : Optional[ProjectTag]
             your project tags
-        description : Optional[str], optional
 
         Returns
         -------

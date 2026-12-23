@@ -181,8 +181,8 @@ class BackendAPI:
         sensor_name: str,
         ontology_name: str,
         question_answer: list,
-        project_tag_data: Optional[dict] = None,
         description: Optional[str] = None,
+        project_tag_data: Optional[dict] = None,
     ):
         data = {
             "name": name,

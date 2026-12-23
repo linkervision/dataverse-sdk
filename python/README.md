@@ -880,8 +880,8 @@ project = client.create_vqa_project(name="vqa-project", sensor_name="camera1", o
 | sensor_name | str | ＊-- |  the camera sensor name  |
 | ontology_name | str |  *--  |  the ontology name |
 | question_answer|  list[QuestionClass] |  *--  |  your question/answer_type. `QuestionClass.answer_type` valid values: `boolean`, `option`, `number`, `text`  |
-| project_tag | ProjectTag | None |  your project tags  |
 | description  | str | None | your project description  |
+| project_tag | ProjectTag | None |  your project tags. Requires a Dataverse version that supports tags on VQA projects; older sites ignore this argument  |
 
 `＊--`: required argument without default
 
