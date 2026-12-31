@@ -1,5 +1,7 @@
 import asyncio
+import io
 import json
+import locale
 import logging
 import os
 import platform
@@ -855,6 +857,10 @@ class DataverseClient:
     ) -> str:
         """Generate alias map
 
+        The CSV has the same columns as the alias CSV template from the Dataverse site:
+        `ID,type,question,option,alias` for VQA projects,
+        `ID,type,class--attribute--option,alias` for the others.
+
         Parameters
         ----------
         project_id : int
@@ -873,32 +879,42 @@ class DataverseClient:
             )
 
         project = self.get_project(project_id=project_id)
+        is_vqa = project.ontology.image_type == OntologyImageType.VQA
 
         alias_mapping = []
         for ontology_class in project.ontology.classes:
             class_alias = (
                 ontology_class.aliases[0]["name"] if ontology_class.aliases else ""
             )
+            class_name = ontology_class.name
+            if is_vqa:
+                class_name = (ontology_class.extended_class or {}).get(
+                    "question"
+                ) or f"Question {ontology_class.id}"
             alias_mapping.append(
                 [
                     ontology_class.id,
-                    "ontology_class",
-                    ontology_class.name,
+                    "question" if is_vqa else "ontology_class",
+                    class_name,
+                    *([""] if is_vqa else []),
                     class_alias,
                 ]
             )
             if ontology_class.attributes:
                 for attr in ontology_class.attributes:
-                    attr_alias = attr.aliases[0]["name"] if attr.aliases else ""
-                    alias_mapping.append(
-                        [
-                            attr.id,
-                            "attribute",
-                            f"{ontology_class.name}--{attr.name}",
-                            attr_alias,
-                        ]
-                    )
-                    if attr.options:
+                    if not is_vqa:
+                        attr_alias = attr.aliases[0]["name"] if attr.aliases else ""
+                        alias_mapping.append(
+                            [
+                                attr.id,
+                                "attribute",
+                                f"{ontology_class.name}--{attr.name}",
+                                attr_alias,
+                            ]
+                        )
+                    if attr.options and (
+                        not is_vqa or attr.type == AttributeType.OPTION
+                    ):
                         for option in attr.options:
                             option_alias = (
                                 option.aliases[0]["name"] if option.aliases else ""
@@ -907,7 +923,13 @@ class DataverseClient:
                                 [
                                     option.id,
                                     "option",
-                                    f"{ontology_class.name}--{attr.name}--{option.value}",
+                                    *(
+                                        [class_name, option.value]
+                                        if is_vqa
+                                        else [
+                                            f"{ontology_class.name}--{attr.name}--{option.value}"
+                                        ]
+                                    ),
                                     option_alias,
                                 ]
                             )
@@ -920,6 +942,7 @@ class DataverseClient:
                     attr.id,
                     "attribute",
                     f"**tagging--{attr.name}",
+                    *([""] if is_vqa else []),
                     attr_alias,
                 ]
             )
@@ -930,7 +953,11 @@ class DataverseClient:
                         [
                             option.id,
                             "option",
-                            f"**tagging--{attr.name}--{option.value}",
+                            *(
+                                [f"**tagging--{attr.name}", option.value]
+                                if is_vqa
+                                else [f"**tagging--{attr.name}--{option.value}"]
+                            ),
                             option_alias,
                         ]
                     )
@@ -939,9 +966,10 @@ class DataverseClient:
         import csv
 
         # field names
-        fields = ["ID", "type", "class--attribute--option", "alias"]
+        name_fields = ["question", "option"] if is_vqa else ["class--attribute--option"]
+        fields = ["ID", "type", *name_fields, "alias"]
 
-        with open(alias_file_path, "w") as f:
+        with open(alias_file_path, "w", encoding="utf-8-sig", newline="") as f:
             # using csv.writer method from CSV package
             write = csv.writer(f)
 
@@ -949,6 +977,20 @@ class DataverseClient:
             write.writerows(alias_mapping)
         logging.info(f"Alias file has been saved as {alias_file_path}")
         return alias_file_path
+
+    @staticmethod
+    def _read_alias_csv(alias_file_path: str) -> io.StringIO:
+        with open(alias_file_path, "rb") as f:
+            content = f.read()
+        # files from older SDK versions or Excel may use the system encoding
+        for encoding in ("utf-8-sig", locale.getpreferredencoding(False)):
+            try:
+                return io.StringIO(content.decode(encoding), newline="")
+            except UnicodeDecodeError:
+                continue
+        raise InvalidProcessError(
+            f"Could not read {alias_file_path}! Please save it as a UTF-8 csv file"
+        )
 
     def update_alias(self, project_id: int, alias_file_path: str):
         file_extension = os.path.splitext(alias_file_path)[1]
@@ -979,9 +1021,11 @@ class DataverseClient:
 
         alias_list = []
         try:
-            with open(alias_file_path, newline="") as csvfile:
+            with self._read_alias_csv(alias_file_path) as csvfile:
                 reader = csv.DictReader(csvfile)
                 for row in reader:
+                    if row["type"] == "question":
+                        row["type"] = "ontology_class"
                     if int(row["ID"]) in project_ontology_ids[row["type"]]:
                         if (
                             not project_ontology_ids[row["type"]][int(row["ID"])]
