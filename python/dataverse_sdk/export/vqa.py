@@ -2,15 +2,14 @@ import asyncio
 import json
 import logging
 import os
-from collections.abc import AsyncGenerator
-from typing import Callable
+from collections.abc import AsyncGenerator, Callable
 
 import aiohttp
 from tqdm import tqdm
 from visionai_data_format.utils.common import ANNOT_PATH
 
 from .base import ExportAnnotationBase
-from .constant import BATCH_SIZE, MAX_CONCURRENT_DOWNLOADS, ExportFormat
+from .constant import BATCH_SIZE, GROUNDTRUTH, MAX_CONCURRENT_DOWNLOADS, ExportFormat
 from .exporter import Exporter
 from .utils import convert_to_bytes
 
@@ -186,6 +185,9 @@ def convert_annotation(
             new_conversations.append(conversation)
         vlm_annotation["conversations"] = new_conversations
 
+        if annotation_name != GROUNDTRUTH or not vlm_annotation.get("tags"):
+            vlm_annotation.pop("tags", None)
+
         annotation_list.append(vlm_annotation)
         image_id_start += 1
 
@@ -246,7 +248,9 @@ def convert_llava_annotation(
             {
                 "id": f"{len(llava_items):012d}",
                 "image": datarow["unique_file_name"],
-                "conversations": build_llava_turns(datarow, annotation_name, question_id_map),
+                "conversations": build_llava_turns(
+                    datarow, annotation_name, question_id_map
+                ),
             }
         )
     return json.dumps(llava_items, ensure_ascii=False)
