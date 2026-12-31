@@ -103,6 +103,7 @@ class VQAProjectAPISchema(BaseModel):
     sensor_name: str
     ontology_name: str
     question_answer: list[QuestionClass]
+    project_tag_data: Optional[ProjectTagAPISchema] = None
     description: Optional[str] = None
 
     model_config = ConfigDict(use_enum_values=True)

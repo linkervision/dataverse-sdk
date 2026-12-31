@@ -293,6 +293,7 @@ class DataverseClient:
         ontology_name: str,
         question_answer: list[QuestionClass],
         description: Optional[str] = None,
+        project_tag: Optional[ProjectTag] = None,
     ) -> dict:
         """Create VQA project
 
@@ -306,6 +307,8 @@ class DataverseClient:
         question_answer : list[QuestionClass]
             list of QuestionClass for specifying question and answer_type
         description : Optional[str], optional
+        project_tag : Optional[ProjectTag]
+            your project tags
 
         Returns
         -------
@@ -319,12 +322,19 @@ class DataverseClient:
         ClientConnectionError
 
         """
+        if project_tag is not None:
+            raw_project_tag_data: dict = project_tag.model_dump(exclude_none=True)
+            if tag_attrs := raw_project_tag_data.pop("attributes", None):
+                raw_project_tag_data["attribute_data"] = parse_attribute(tag_attrs)
+        else:
+            raw_project_tag_data = None
         try:
             vqa_project_data = VQAProjectAPISchema(
                 name=name,
                 sensor_name=sensor_name,
                 ontology_name=ontology_name,
                 question_answer=question_answer,
+                project_tag_data=raw_project_tag_data,
                 description=description,
             ).model_dump(exclude_none=True)
         except ValidationError as e:
